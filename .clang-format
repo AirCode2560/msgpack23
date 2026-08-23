@@ -1,0 +1,44 @@
+BasedOnStyle: Chromium
+Language: Cpp
+Standard: Latest
+
+ColumnLimit: 100
+IndentWidth: 4
+ContinuationIndentWidth: 4
+
+AlignAfterOpenBracket: BlockIndent
+AlignConsecutiveAssignments: None
+AlignConsecutiveDeclarations: None
+AlignOperands: DontAlign
+AlignTrailingComments: false
+
+BreakBeforeBraces: Attach
+
+AllowShortBlocksOnASingleLine: Never
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+
+BinPackArguments: true
+BinPackParameters: true
+
+BreakBeforeBinaryOperators: None
+BreakBeforeTernaryOperators: true
+
+BreakTemplateDeclarations: Yes
+AlwaysBreakTemplateDeclarations: true
+
+PointerAlignment: Left
+ReferenceAlignment: Left
+
+SpaceBeforeParens: ControlStatements
+SpaceAfterTemplateKeyword: false
+
+NamespaceIndentation: None
+FixNamespaceComments: true
+
+UseTab: Never
+TabWidth: 4
+
+ReflowComments: false
+MaxEmptyLinesToKeep: 1
