@@ -173,8 +173,16 @@ namespace msgpack23 {
     class Packer final {
     public:
         template<typename... Types>
-        void operator()(Types const &... args) {
+        void pack(Types const &... args) {
             (pack_type(args), ...);
+        }
+
+        template<typename... Types>
+        void pack_as_array(Types const & ... args) {
+            if (!pack_array_header(sizeof...(Types))) {
+                throw std::length_error("Array is too long to be serialized.");
+            }
+            (pack_type(args),...);
         }
 
         [[nodiscard]] explicit Packer(Iter store) : store_{store} {
@@ -533,7 +541,16 @@ namespace msgpack23 {
         }
 
         template<typename... Types>
-        void operator()(Types &... args) {
+        void unpack(Types &... args) {
+            (unpack_type(args), ...);
+        }
+
+        template<typename... Types>
+        void unpack_as_array(Types &... args) {
+            const auto size = unpack_array_header();
+            if (size != sizeof...(Types)) {
+                throw std::logic_error("Array size does not match number of arguments");
+            }
             (unpack_type(args), ...);
         }
 
