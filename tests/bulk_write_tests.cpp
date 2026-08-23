@@ -3,7 +3,7 @@
 //
 
 #include <gtest/gtest.h>
-#include <msgpack23/msgpack23.h>
+#include <msgpack23/msgpack23.hpp>
 
 namespace {
 
@@ -40,7 +40,7 @@ namespace {
         counts c{};
         test_container iter{&c};
         msgpack23::Packer<std::uint8_t, test_container> packer{iter};
-        packer(value);
+        packer.pack(value);
         return c;
     }
 

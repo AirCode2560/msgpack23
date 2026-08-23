@@ -5,7 +5,7 @@
 #include <array>
 #include <map>
 #include <gtest/gtest.h>
-#include <msgpack23/msgpack23.h>
+#include <msgpack23/msgpack23.hpp>
 
 namespace {
     enum class TestEnum : std::uint8_t {
@@ -21,12 +21,12 @@ namespace {
 
         template<class T>
         void pack(T &packer) const {
-            packer(names, values, tuple);
+            packer.pack(names, values, tuple);
         }
 
         template<class T>
         void unpack(T &unpacker) {
-            unpacker(names, values, tuple);
+            unpacker.unpack(names, values, tuple);
         }
     };
 
@@ -44,12 +44,12 @@ namespace {
 
         template<class T>
         void pack(T &packer) const {
-            packer(int64, uint32, float32, double64, string, data, map, testEnum, time_point, nestedStruct);
+            packer.pack(int64, uint32, float32, double64, string, data, map, testEnum, time_point, nestedStruct);
         }
 
         template<class T>
         void unpack(T &unpacker) {
-            unpacker(int64, uint32, float32, double64, string, data, map, testEnum, time_point, nestedStruct);
+            unpacker.unpack(int64, uint32, float32, double64, string, data, map, testEnum, time_point, nestedStruct);
         }
     };
 
@@ -103,12 +103,12 @@ namespace {
 
         template<typename T>
         void pack(T &packer) const {
-            packer(my_integer, my_string);
+            packer.pack(my_integer, my_string);
         }
 
         template<typename T>
         void unpack(T &unpacker) {
-            unpacker(my_integer, my_string);
+            unpacker.unpack(my_integer, my_string);
         }
     };
 

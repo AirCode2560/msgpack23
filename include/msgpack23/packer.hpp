@@ -139,7 +139,7 @@ class Packer final {
             [this, &size](auto const& arg) {
                 const auto inserter = counting_inserter<B>{size};
                 Packer<B, counting_inserter<B>> packer{inserter};
-                packer(arg);
+                packer.pack(arg);
             },
             value
         );
@@ -172,7 +172,7 @@ class Packer final {
         std::visit(
             [this](auto const& arg) {
                 Packer packer{store_};
-                packer(arg);
+                packer.pack(arg);
             },
             value
         );

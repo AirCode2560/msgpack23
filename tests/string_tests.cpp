@@ -4,7 +4,7 @@
 
 #include <gtest/gtest.h>
 #include <map>
-#include <msgpack23/msgpack23.h>
+#include <msgpack23/msgpack23.hpp>
 
 namespace {
     class msgpack23_string : public testing::TestWithParam<std::size_t> {
@@ -18,10 +18,10 @@ namespace {
         std::vector<std::byte> data{};
         auto const inserter = std::back_insert_iterator(data);
         msgpack23::Packer packer{inserter};
-        packer(expected);
+        packer.pack(expected);
         msgpack23::Unpacker unpacker{data};
         std::string actual{};
-        unpacker(actual);
+        unpacker.unpack(actual);
         EXPECT_EQ(actual, expected);
     }
 

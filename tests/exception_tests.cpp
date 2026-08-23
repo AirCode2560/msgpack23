@@ -4,7 +4,7 @@
 
 #include <list>
 #include <gtest/gtest.h>
-#include <msgpack23/msgpack23.h>
+#include <msgpack23/msgpack23.hpp>
 
 namespace {
     TEST(msgpack23, MapTooLargeTest) {
@@ -18,7 +18,7 @@ namespace {
              1; ++i) {
             expected.insert(std::make_pair(i, i));
         }
-        EXPECT_THROW(packer(expected), std::length_error);
+        EXPECT_THROW(packer.pack(expected), std::length_error);
     }
 
     TEST(msgpack23, CollectionTooLargeTest) {
@@ -29,7 +29,7 @@ namespace {
         std::vector<std::size_t> expected{};
         expected.resize(
             static_cast<std::vector<std::size_t>::size_type>(std::numeric_limits<std::uint32_t>::max()) + 1);
-        EXPECT_THROW(packer(expected), std::length_error);
+        EXPECT_THROW(packer.pack(expected), std::length_error);
     }
 
     TEST(msgpack23, StringTooLargeTest) {
@@ -38,7 +38,7 @@ namespace {
         msgpack23::Packer packer{inserter};
         std::string expected{};
         expected.resize(static_cast<std::string::size_type>(std::numeric_limits<std::uint32_t>::max()) + 1);
-        EXPECT_THROW(packer(expected), std::length_error);
+        EXPECT_THROW(packer.pack(expected), std::length_error);
     }
 
     TEST(msgpack23, VectorTooLargeTest) {
@@ -48,7 +48,7 @@ namespace {
         std::vector<std::uint8_t> expected{};
         expected.resize(
             static_cast<std::vector<std::uint8_t>::size_type>(std::numeric_limits<std::uint32_t>::max()) + 1);
-        EXPECT_THROW(packer(expected), std::length_error);
+        EXPECT_THROW(packer.pack(expected), std::length_error);
     }
 
     TEST(msgpack23, WrongFormatForNullPtrTest) {
@@ -56,10 +56,10 @@ namespace {
         auto const inserter = std::back_insert_iterator(data);
         msgpack23::Packer packer{inserter};
         constexpr double expected{3.1415};
-        packer(expected);
+        packer.pack(expected);
         std::nullptr_t actual;
         msgpack23::Unpacker<std::byte> unpacker{};
-        EXPECT_THROW(unpacker(actual), std::logic_error);
+        EXPECT_THROW(unpacker.unpack(actual), std::logic_error);
     }
 
     TEST(msgpack23, WrongFormatForBoolTest) {
@@ -67,10 +67,10 @@ namespace {
         auto const inserter = std::back_insert_iterator(data);
         msgpack23::Packer packer{inserter};
         constexpr double expected{3.1415};
-        packer(expected);
+        packer.pack(expected);
         bool actual;
         msgpack23::Unpacker<std::byte> unpacker{};
-        EXPECT_THROW(unpacker(actual), std::logic_error);
+        EXPECT_THROW(unpacker.unpack(actual), std::logic_error);
     }
 
     TEST(msgpack23, WrongFormatForFloatTest) {
@@ -78,10 +78,10 @@ namespace {
         auto const inserter = std::back_insert_iterator(data);
         msgpack23::Packer packer{inserter};
         constexpr double expected{3.1415};
-        packer(expected);
+        packer.pack(expected);
         float actual{};
         msgpack23::Unpacker unpacker{data};
-        EXPECT_THROW(unpacker(actual), std::logic_error);
+        EXPECT_THROW(unpacker.unpack(actual), std::logic_error);
     }
 
     TEST(msgpack23, WrongFormatForDoubleTest) {
@@ -89,10 +89,10 @@ namespace {
         auto const inserter = std::back_insert_iterator(data);
         msgpack23::Packer packer{inserter};
         constexpr float expected{3.1415F};
-        packer(expected);
+        packer.pack(expected);
         double actual{};
         msgpack23::Unpacker unpacker{data};
-        EXPECT_THROW(unpacker(actual), std::logic_error);
+        EXPECT_THROW(unpacker.unpack(actual), std::logic_error);
     }
 
     TEST(msgpack23, WrongFormatForTimeStampTest) {
@@ -100,10 +100,10 @@ namespace {
         auto const inserter = std::back_insert_iterator(data);
         msgpack23::Packer packer{inserter};
         constexpr std::uint64_t expected{std::numeric_limits<std::uint64_t>::max()};
-        packer(expected);
+        packer.pack(expected);
         std::chrono::system_clock::time_point actual{};
         msgpack23::Unpacker unpacker{data};
-        EXPECT_THROW(unpacker(actual), std::logic_error);
+        EXPECT_THROW(unpacker.unpack(actual), std::logic_error);
     }
 
     TEST(msgpack23, WrongFormatForByteArrayTest) {
@@ -111,10 +111,10 @@ namespace {
         auto const inserter = std::back_insert_iterator(data);
         msgpack23::Packer packer{inserter};
         constexpr std::uint64_t expected{std::numeric_limits<std::uint64_t>::max()};
-        packer(expected);
+        packer.pack(expected);
         std::vector<std::uint8_t> actual{};
         msgpack23::Unpacker unpacker{data};
-        EXPECT_THROW(unpacker(actual), std::logic_error);
+        EXPECT_THROW(unpacker.unpack(actual), std::logic_error);
     }
 
     TEST(msgpack23, StringNotEnoughDataTest) {
@@ -125,7 +125,7 @@ namespace {
         };
         msgpack23::Unpacker unpacker{expected_data};
         std::string actual{};
-        EXPECT_THROW(unpacker(actual), std::out_of_range);
+        EXPECT_THROW(unpacker.unpack(actual), std::out_of_range);
     }
 
     TEST(msgpack23, ByteArrayNotEnoughDataTest) {
@@ -137,7 +137,7 @@ namespace {
         };
         msgpack23::Unpacker unpacker{expected_data};
         std::vector<std::uint8_t> actual{};
-        EXPECT_THROW(unpacker(actual), std::out_of_range);
+        EXPECT_THROW(unpacker.unpack(actual), std::out_of_range);
     }
 
     TEST(msgpack23, ArrayNotEnoughDataTest) {
@@ -154,7 +154,7 @@ namespace {
         };
         msgpack23::Unpacker unpacker{expected_data};
         std::list<std::string> actual{};
-        EXPECT_THROW(unpacker(actual), std::out_of_range);
+        EXPECT_THROW(unpacker.unpack(actual), std::out_of_range);
     }
 
     TEST(msgpack23, MapNotEnoughDataTest) {
@@ -170,7 +170,7 @@ namespace {
         };
         msgpack23::Unpacker unpacker{expected_data};
         std::map<std::uint8_t, std::string> actual{};
-        EXPECT_THROW(unpacker(actual), std::out_of_range);
+        EXPECT_THROW(unpacker.unpack(actual), std::out_of_range);
     }
 
     TEST(msgpack23, IntegralNotEnoughDataTest) {
@@ -185,6 +185,6 @@ namespace {
         };
         msgpack23::Unpacker unpacker{expected_data};
         std::uint64_t actual{};
-        EXPECT_THROW(unpacker(actual), std::out_of_range);
+        EXPECT_THROW(unpacker.unpack(actual), std::out_of_range);
     }
 }

@@ -3,7 +3,7 @@
 //
 
 #include <gtest/gtest.h>
-#include <msgpack23/msgpack23.h>
+#include <msgpack23/msgpack23.hpp>
 
 namespace {
     class msgpack23_uint64 : public testing::TestWithParam<std::uint64_t> {
@@ -14,12 +14,12 @@ namespace {
 
         template<class T>
         void pack(T &packer) const {
-            packer(uint64);
+            packer.pack(uint64);
         }
 
         template<class T>
         void unpack(T &unpacker) {
-            unpacker(uint64);
+            unpacker.unpack(uint64);
         }
     };
 
@@ -59,10 +59,10 @@ namespace {
             msgpack23::Packer packer{inserter};
             auto const expected = static_cast<std::uint64_t>(
                 i * (std::numeric_limits<std::uint64_t>::max() / iterations));
-            packer(expected);
+            packer.pack(expected);
             msgpack23::Unpacker unpacker{data};
             std::uint64_t actual{};
-            unpacker(actual);
+            unpacker.unpack(actual);
             EXPECT_EQ(actual, expected);
         }
     }

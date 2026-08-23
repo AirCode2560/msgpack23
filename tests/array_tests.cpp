@@ -3,7 +3,7 @@
 //
 
 #include <gtest/gtest.h>
-#include <msgpack23/msgpack23.h>
+#include <msgpack23/msgpack23.hpp>
 
 namespace {
     class msgpack23_array : public testing::TestWithParam<std::size_t> {
@@ -17,10 +17,10 @@ namespace {
         std::vector<std::byte> data{};
         auto const inserter = std::back_insert_iterator(data);
         msgpack23::Packer packer{inserter};
-        packer(expected);
+        packer.pack(expected);
         msgpack23::Unpacker unpacker{data};
         std::vector<std::size_t> actual{};
-        unpacker(actual);
+        unpacker.unpack(actual);
         EXPECT_EQ(actual, expected);
     }
 
@@ -32,10 +32,10 @@ namespace {
         std::vector<std::byte> data{};
         auto const inserter = std::back_insert_iterator(data);
         msgpack23::Packer packer{inserter};
-        packer(expected);
+        packer.pack(expected);
         msgpack23::Unpacker unpacker{data};
         std::vector<std::uint8_t> actual{};
-        unpacker(actual);
+        unpacker.unpack(actual);
         EXPECT_EQ(actual, expected);
     }
 

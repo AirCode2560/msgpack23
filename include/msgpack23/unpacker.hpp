@@ -213,7 +213,7 @@ class Unpacker final {
         std::visit(
             [this, &data_start](auto& arg) {
                 Unpacker unpacker(data_start);
-                unpacker(arg);
+                unpacker.unpack(arg);
             },
             value
         );

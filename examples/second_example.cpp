@@ -4,7 +4,7 @@
 #include <iostream>
 #include <iterator>
 #include <vector>
-#include <msgpack23/msgpack23.h>
+#include <msgpack23/msgpack23.hpp>
 
 struct MyData {
     std::int64_t my_integer;
@@ -12,12 +12,12 @@ struct MyData {
 
     template<typename T>
     void pack(T &packer) const {
-        packer(my_integer, my_string);
+        packer.pack(my_integer, my_string);
     }
 
     template<typename T>
     void unpack(T &unpacker) {
-        unpacker(my_integer, my_string);
+        unpacker.unpack(my_integer, my_string);
     }
 };
 

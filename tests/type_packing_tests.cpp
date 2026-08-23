@@ -6,7 +6,7 @@
 #include <gtest/gtest.h>
 #include <list>
 #include <map>
-#include <msgpack23/msgpack23.h>
+#include <msgpack23/msgpack23.hpp>
 #include <unordered_map>
 
 namespace {
@@ -16,10 +16,10 @@ namespace {
             std::vector<std::byte> data{};
             auto const inserter = std::back_insert_iterator(data);
             msgpack23::Packer packer{inserter};
-            packer(expected);
+            packer.pack(expected);
             msgpack23::Unpacker unpacker{data};
             float actual{};
-            unpacker(actual);
+            unpacker.unpack(actual);
             EXPECT_EQ(expected, actual);
         }
 
@@ -28,10 +28,10 @@ namespace {
             std::vector<std::byte> data{};
             auto const inserter = std::back_insert_iterator(data);
             msgpack23::Packer packer{inserter};
-            packer(expected);
+            packer.pack(expected);
             msgpack23::Unpacker unpacker{data};
             float actual{};
-            unpacker(actual);
+            unpacker.unpack(actual);
             EXPECT_EQ(expected, actual);
         }
     }
@@ -42,10 +42,10 @@ namespace {
             std::vector<std::byte> data{};
             auto const inserter = std::back_insert_iterator(data);
             msgpack23::Packer packer{inserter};
-            packer(expected);
+            packer.pack(expected);
             msgpack23::Unpacker unpacker{data};
             double actual{};
-            unpacker(actual);
+            unpacker.unpack(actual);
             EXPECT_EQ(expected, actual);
         }
 
@@ -54,10 +54,10 @@ namespace {
             std::vector<std::byte> data{};
             auto const inserter = std::back_insert_iterator(data);
             msgpack23::Packer packer{inserter};
-            packer(expected);
+            packer.pack(expected);
             msgpack23::Unpacker unpacker{data};
             double actual{};
-            unpacker(actual);
+            unpacker.unpack(actual);
             EXPECT_EQ(expected, actual);
         }
     }
@@ -67,7 +67,7 @@ namespace {
         std::vector<std::byte> data{};
         auto const inserter = std::back_insert_iterator(data);
         msgpack23::Packer packer{inserter};
-        packer(expected);
+        packer.pack(expected);
         ASSERT_EQ(data, std::vector<std::byte>{static_cast<std::byte>(0xc0)});
     }
 
@@ -75,21 +75,21 @@ namespace {
             std::vector<std::byte> data{};
             auto const inserter = std::back_insert_iterator(data);
             msgpack23::Packer packer{inserter};
-            packer(false);
+            packer.pack(false);
             ASSERT_EQ(data, std::vector<std::byte>{static_cast<std::byte>(0xc2)});
             msgpack23::Unpacker unpacker{data};
             bool actual{};
-            unpacker(actual);
+            unpacker.unpack(actual);
             EXPECT_EQ(false, actual);
         } {
             std::vector<std::byte> data{};
             auto const inserter = std::back_insert_iterator(data);
             msgpack23::Packer packer{inserter};
-            packer(true);
+            packer.pack(true);
             ASSERT_EQ(data, std::vector<std::byte>{static_cast<std::byte>(0xc3)});
             msgpack23::Unpacker unpacker{data};
             bool actual{};
-            unpacker(actual);
+            unpacker.unpack(actual);
             EXPECT_EQ(true, actual);
         }
     }
@@ -99,10 +99,10 @@ namespace {
         auto const inserter = std::back_insert_iterator(data);
         msgpack23::Packer packer{inserter};
         auto const expected = std::chrono::system_clock::now();
-        packer(expected);
+        packer.pack(expected);
         msgpack23::Unpacker unpacker{data};
         decltype(std::chrono::system_clock::now()) actual{};
-        unpacker(actual);
+        unpacker.unpack(actual);
         EXPECT_EQ(expected, actual);
     }
 
@@ -111,10 +111,10 @@ namespace {
         auto const inserter = std::back_insert_iterator(data);
         msgpack23::Packer packer{inserter};
         auto const expected = std::chrono::steady_clock::now();
-        packer(expected);
+        packer.pack(expected);
         msgpack23::Unpacker unpacker{data};
         decltype(std::chrono::steady_clock::now()) actual{};
-        unpacker(actual);
+        unpacker.unpack(actual);
         EXPECT_EQ(expected, actual);
     }
 
@@ -123,10 +123,10 @@ namespace {
         auto const inserter = std::back_insert_iterator(data);
         msgpack23::Packer packer{inserter};
         auto const expected = std::chrono::high_resolution_clock::now();
-        packer(expected);
+        packer.pack(expected);
         msgpack23::Unpacker unpacker{data};
         decltype(std::chrono::high_resolution_clock::now()) actual{};
-        unpacker(actual);
+        unpacker.unpack(actual);
         EXPECT_EQ(expected, actual);
     }
 
@@ -142,11 +142,11 @@ namespace {
             static_cast<std::byte>('s'),
             static_cast<std::byte>('t')
         };
-        packer(expected);
+        packer.pack(expected);
         EXPECT_EQ(data, expected_data);
         msgpack23::Unpacker unpacker{data};
         std::string actual{};
-        unpacker(actual);
+        unpacker.unpack(actual);
         EXPECT_EQ(expected, actual);
     }
 
@@ -166,11 +166,11 @@ namespace {
             static_cast<std::byte>(3),
             static_cast<std::byte>(4)
         };
-        packer(expected);
+        packer.pack(expected);
         EXPECT_EQ(data, expected_data);
         msgpack23::Unpacker unpacker{data};
         std::vector<std::byte> actual{};
-        unpacker(actual);
+        unpacker.unpack(actual);
         EXPECT_EQ(expected, actual);
     }
 
@@ -196,11 +196,11 @@ namespace {
             static_cast<std::byte>('e'),
             static_cast<std::byte>('e'),
         };
-        packer(expected);
+        packer.pack(expected);
         EXPECT_EQ(data, expected_data);
         msgpack23::Unpacker unpacker{data};
         std::list<std::string> actual{};
-        unpacker(actual);
+        unpacker.unpack(actual);
         EXPECT_EQ(expected, actual);
     }
 
@@ -226,11 +226,11 @@ namespace {
             static_cast<std::byte>('e'),
             static_cast<std::byte>('e'),
         };
-        packer(expected);
+        packer.pack(expected);
         EXPECT_EQ(data, expected_data);
         msgpack23::Unpacker unpacker{data};
         std::array<std::string, 3> actual{};
-        unpacker(actual);
+        unpacker.unpack(actual);
         EXPECT_EQ(expected, actual);
     }
 
@@ -253,11 +253,11 @@ namespace {
             static_cast<std::byte>('n'),
             static_cast<std::byte>('e'),
         };
-        packer(expected);
+        packer.pack(expected);
         EXPECT_EQ(data, expected_data);
         msgpack23::Unpacker unpacker{data};
         std::map<std::uint8_t, std::string> actual{};
-        unpacker(actual);
+        unpacker.unpack(actual);
         EXPECT_EQ(expected, actual);
     }
 
@@ -268,10 +268,10 @@ namespace {
         std::unordered_map<std::uint8_t, std::string> const expected{
             std::make_pair(0, "zero"), std::make_pair(1, "one")
         };
-        packer(expected);
+        packer.pack(expected);
         msgpack23::Unpacker unpacker{data};
         std::unordered_map<std::uint8_t, std::string> actual{};
-        unpacker(actual);
+        unpacker.unpack(actual);
         EXPECT_EQ(expected, actual);
     }
 
@@ -280,10 +280,10 @@ namespace {
         auto const inserter = std::back_insert_iterator(data);
         msgpack23::Packer packer{inserter};
         std::tuple<std::uint8_t, std::string> const expected{0, "zero"};
-        packer(expected);
+        packer.pack(expected);
         msgpack23::Unpacker unpacker{data};
         std::tuple<std::uint8_t, std::string> actual{};
-        unpacker(actual);
+        unpacker.unpack(actual);
         EXPECT_EQ(expected, actual);
     }
 
@@ -292,10 +292,10 @@ namespace {
         auto const inserter = std::back_insert_iterator(data);
         msgpack23::Packer packer{inserter};
         std::variant<std::uint8_t, std::string> const expected{"Hello, Variant!"};
-        packer(expected);
+        packer.pack(expected);
         msgpack23::Unpacker unpacker{data};
         std::variant<std::uint8_t, std::string> actual{};
-        unpacker(actual);
+        unpacker.unpack(actual);
         EXPECT_EQ(expected, actual);
     }
 }

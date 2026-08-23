@@ -3,7 +3,7 @@
 //
 
 #include <gtest/gtest.h>
-#include <msgpack23/msgpack23.h>
+#include <msgpack23/msgpack23.hpp>
 
 namespace {
     class msgpack23_span : public testing::TestWithParam<std::size_t> {
@@ -16,11 +16,11 @@ namespace {
         }
         std::vector<std::uint8_t> data{};
         msgpack23::Packer packer{std::back_insert_iterator(data)};
-        packer(expected);
+        packer.pack(expected);
 
         msgpack23::Unpacker unpacker{data};
         std::span<const std::uint8_t> actual{};
-        unpacker(actual);
+        unpacker.unpack(actual);
 
         ASSERT_EQ(actual.size(), expected.size());
         EXPECT_TRUE(std::equal(actual.begin(), actual.end(), expected.begin()));
@@ -30,11 +30,11 @@ namespace {
         std::vector<std::uint8_t> expected(GetParam(), 0x42);
         std::vector<std::uint8_t> data{};
         msgpack23::Packer packer{std::back_insert_iterator(data)};
-        packer(expected);
+        packer.pack(expected);
 
         msgpack23::Unpacker unpacker{data};
         std::span<const std::uint8_t> actual{};
-        unpacker(actual);
+        unpacker.unpack(actual);
 
         // Span must point into the packed buffer, not a separate allocation
         EXPECT_GE(actual.data(), data.data());
@@ -51,11 +51,11 @@ namespace {
 
         std::vector<std::uint8_t> data{};
         msgpack23::Packer packer{std::back_insert_iterator(data)};
-        packer(input);
+        packer.pack(input);
 
         msgpack23::Unpacker unpacker{data};
         std::vector<std::uint8_t> actual{};
-        unpacker(actual);
+        unpacker.unpack(actual);
 
         EXPECT_EQ(actual, original);
     }
@@ -68,10 +68,10 @@ namespace {
         }
 
         std::vector<std::uint8_t> from_vector{};
-        msgpack23::Packer{std::back_insert_iterator(from_vector)}(original);
+        msgpack23::Packer{std::back_insert_iterator(from_vector)}.pack(original);
 
         std::vector<std::uint8_t> from_span{};
-        msgpack23::Packer{std::back_insert_iterator(from_span)}(
+        msgpack23::Packer{std::back_insert_iterator(from_span)}.pack(
             std::span<const std::uint8_t>{original});
 
         EXPECT_EQ(from_span, from_vector);

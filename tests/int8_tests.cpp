@@ -4,7 +4,7 @@
 
 #include <cstddef>
 #include <gtest/gtest.h>
-#include <msgpack23/msgpack23.h>
+#include <msgpack23/msgpack23.hpp>
 
 namespace {
     class msgpack23_int8 : public testing::TestWithParam<std::int8_t> {
@@ -15,12 +15,12 @@ namespace {
 
         template<class T>
         void pack(T &packer) const {
-            packer(int8);
+            packer.pack(int8);
         }
 
         template<class T>
         void unpack(T &unpacker) {
-            unpacker(int8);
+            unpacker.unpack(int8);
         }
     };
 
@@ -46,10 +46,10 @@ namespace {
             auto const inserter = std::back_insert_iterator(data);
             msgpack23::Packer packer{inserter};
             auto const expected = static_cast<std::int8_t>(i * (std::numeric_limits<std::int8_t>::max() / 10));
-            packer(expected);
+            packer.pack(expected);
             msgpack23::Unpacker unpacker {data};
             std::int8_t actual {};
-            unpacker(actual);
+            unpacker.unpack(actual);
             EXPECT_EQ(actual, expected);
         }
     }
