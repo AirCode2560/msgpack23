@@ -35,6 +35,15 @@ class Unpacker final {
         (unpack_type(args), ...);
     }
 
+    [[nodiscard]] std::size_t read_array_header() { return unpack_array_header(); }
+
+    template<typename T>
+    [[nodiscard]] T read() {
+        T value{};
+        unpack_type(value);
+        return value;
+    }
+
    private:
     std::span<B const> data_;
     std::size_t position_{0};
