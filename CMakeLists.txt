@@ -12,7 +12,7 @@ include(GNUInstallDirs)
 add_library(
         msgpack23
         INTERFACE
-        include/msgpack23/msgpack23.h
+        include/msgpack23/msgpack23.hpp
 )
 add_library(msgpack23::msgpack23 ALIAS msgpack23)
 

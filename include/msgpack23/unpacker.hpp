@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstring>
+#include <expected>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -11,6 +12,7 @@
 #include "concepts.hpp"
 #include "constants.hpp"
 #include "endian.hpp"
+#include "unpack_error.hpp"
 
 namespace msgpack23 {
 
@@ -21,553 +23,775 @@ class Unpacker final {
 
     explicit Unpacker(std::span<B const> const data) : data_(data) {}
 
-    template<typename... Types>
-    void unpack(Types&... args) {
-        (unpack_type(args), ...);
+    template<typename T, typename... Types>
+    UnpackResult<void> unpack(T& first, Types&... rest) {
+        return unpack_type(first).and_then([&] {
+            if constexpr (sizeof...(rest) > 0) {
+                return unpack(rest...);
+            } else {
+                return UnpackResult<void>{};
+            }
+        });
     }
 
     template<typename... Types>
-    void unpack_as_array(Types&... args) {
-        const auto size = unpack_array_header();
-        if (size != sizeof...(Types)) {
-            throw std::logic_error("Array size does not match number of arguments");
-        }
-        (unpack_type(args), ...);
+    UnpackResult<void> unpack_as_array(Types&... args) {
+        return unpack_array_header().and_then([&](std::size_t array_size) {
+            if (array_size != sizeof...(Types)) {
+                return std::unexpected(UnpackError::invalid_array_size);
+            }
+            return unpack(args...);
+        });
     }
 
-    [[nodiscard]] std::size_t read_array_header() { return unpack_array_header(); }
+    [[nodiscard]] UnpackResult<std::size_t> read_array_header() { return unpack_array_header(); }
+
+    [[nodiscard]] UnpackResult<std::size_t> read_map_header() { return unpack_map_header(); }
 
     template<typename T>
-    [[nodiscard]] T read() {
+    [[nodiscard]] UnpackResult<T> read() {
         T value{};
-        unpack_type(value);
-        return value;
+        return unpack_type(value).transform([&] { return value; });
     }
 
    private:
     std::span<B const> data_;
     std::size_t position_{0};
 
-    [[nodiscard]] std::byte current() const {
+    [[nodiscard]] UnpackResult<std::byte> current() const {
         if (position_ < data_.size()) {
             return static_cast<std::byte>(data_[position_]);
         }
-        throw std::out_of_range("Unpacker doesn't have enough data.");
+        return std::unexpected(UnpackError::insufficient_data);
     }
 
-    void increment(std::size_t const count = 1) {
+    UnpackResult<void> increment(std::size_t const count = 1) {
         if (position_ + count > data_.size()) {
-            throw std::out_of_range("Unpacker doesn't have enough data.");
+            return std::unexpected(UnpackError::insufficient_data);
         }
         position_ += count;
+        return {};
     }
 
-    [[nodiscard]] bool check_constant(FormatConstants const& value) const {
-        return current() == static_cast<std::byte>(std::to_underlying(value));
+    [[nodiscard]] UnpackResult<bool> check_constant(FormatConstants const& value) const {
+        return current().transform([value](std::byte current) {
+            return current == static_cast<std::byte>(std::to_underlying(value));
+        });
     }
 
-    [[nodiscard]] FormatConstants current_constant() const {
-        return static_cast<FormatConstants>(std::to_integer<std::uint8_t>(current()));
+    [[nodiscard]] UnpackResult<FormatConstants> current_constant() const {
+        return current().transform([](std::byte current) {
+            return static_cast<FormatConstants>(std::to_integer<std::uint8_t>(current));
+        });
     }
 
     template<typename T, std::enable_if_t<std::is_unsigned_v<T>, int> = 0>
-    [[nodiscard]] T read_integral() {
+    [[nodiscard]] UnpackResult<T> read_integral() {
         if (position_ + sizeof(T) > data_.size()) {
-            throw std::out_of_range("Unpacker doesn't have enough data.");
+            return std::unexpected(UnpackError::insufficient_data);
         }
+
         T result{};
         std::memcpy(&result, data_.data() + position_, sizeof(T));
-        increment(sizeof(T));
+        position_ += sizeof(T);
+
         result = from_big_endian(result);
         return result;
     }
 
     template<FormatConstants FC, typename T, typename U>
-    [[nodiscard]] bool read_conditional(U& out) {
-        if (check_constant(FC)) {
-            increment();
-            out = static_cast<U>(read_integral<T>());
-            return true;
-        }
-        return false;
+    [[nodiscard]] UnpackResult<bool> read_conditional(U& out) {
+        return check_constant(FC).and_then([&](bool matches) {
+            if (!matches) {
+                return std::expected<bool, UnpackError>{false};
+            }
+
+            return increment().and_then([&] { return read_integral<T>(); }).transform([&](T value) {
+                out = static_cast<U>(value);
+                return true;
+            });
+        });
     }
 
     template<typename Variant, std::size_t Index = 0>
-    Variant create_variant_by_index(std::size_t const i) {
+    UnpackResult<Variant> create_variant_by_index(std::size_t const i) {
         if constexpr (Index < std::variant_size_v<Variant>) {
             if (i == Index) {
                 return Variant{std::in_place_index<Index>};
             }
             return create_variant_by_index<Variant, Index + 1>(i);
         } else {
-            throw std::logic_error("Invalid variant index");
+            return std::unexpected(UnpackError::invalid_variant_index);
         }
     }
 
-    [[nodiscard]] std::size_t unpack_map_header() {
+    [[nodiscard]] UnpackResult<std::size_t> unpack_map_header() {
         std::size_t map_size = 0;
-        if (read_conditional<FormatConstants::map32, std::uint32_t>(map_size) or
-            read_conditional<FormatConstants::map16, std::uint16_t>(map_size)) {
-        } else {
-            map_size = std::to_integer<std::size_t>(current() & static_cast<std::byte>(0b00001111));
-            increment();
+
+        auto result_u32 = read_conditional<FormatConstants::map32, std::uint32_t>(map_size);
+        if (!result_u32) {
+            return std::unexpected(result_u32.error());
         }
-        return map_size;
+        if (*result_u32) {
+            return map_size;
+        }
+
+        auto result_u16 = read_conditional<FormatConstants::map16, std::uint16_t>(map_size);
+        if (!result_u16) {
+            return std::unexpected(result_u16.error());
+        }
+        if (*result_u16) {
+            return map_size;
+        }
+
+        auto current_value = current();
+        if (!current_value) {
+            return std::unexpected(current_value.error());
+        }
+
+        map_size =
+            std::to_integer<std::size_t>(*current_value & static_cast<std::byte>(0b00001111));
+
+        return increment().transform([map_size] { return map_size; });
     }
 
-    [[nodiscard]] std::size_t unpack_array_header() {
+    [[nodiscard]] UnpackResult<std::size_t> unpack_array_header() {
         std::size_t array_size = 0;
-        if (read_conditional<FormatConstants::array32, std::uint32_t>(array_size) or
-            read_conditional<FormatConstants::array16, std::uint16_t>(array_size)) {
-        } else {
-            array_size =
-                std::to_integer<std::size_t>(current() & static_cast<std::byte>(0b00001111));
-            increment();
+
+        auto result_u32 = read_conditional<FormatConstants::array32, std::uint32_t>(array_size);
+        if (!result_u32) {
+            return std::unexpected(result_u32.error());
         }
-        return array_size;
+        if (*result_u32) {
+            return array_size;
+        }
+
+        auto result_u16 = read_conditional<FormatConstants::array16, std::uint16_t>(array_size);
+        if (!result_u16) {
+            return std::unexpected(result_u16.error());
+        }
+        if (*result_u16) {
+            return array_size;
+        }
+
+        auto current_value = current();
+        if (!current_value) {
+            return std::unexpected(current_value.error());
+        }
+
+        array_size =
+            std::to_integer<std::size_t>(*current_value & static_cast<std::byte>(0b00001111));
+
+        return increment().transform([array_size] { return array_size; });
+    }
+
+    [[nodiscard]] UnpackResult<std::size_t> unpack_string_header() {
+        std::size_t str_size = 0;
+
+        auto result_s32 = read_conditional<FormatConstants::str32, std::uint32_t>(str_size);
+        if (!result_s32) {
+            return std::unexpected(result_s32.error());
+        }
+        if (*result_s32) {
+            return str_size;
+        }
+
+        auto result_s16 = read_conditional<FormatConstants::str16, std::uint16_t>(str_size);
+        if (!result_s16) {
+            return std::unexpected(result_s16.error());
+        }
+        if (*result_s16) {
+            return str_size;
+        }
+
+        auto result_s8 = read_conditional<FormatConstants::str8, std::uint8_t>(str_size);
+        if (!result_s8) {
+            return std::unexpected(result_s8.error());
+        }
+        if (*result_s8) {
+            return str_size;
+        }
+
+        auto current_value = current();
+        if (!current_value) {
+            return std::unexpected(current_value.error());
+        }
+
+        str_size =
+            std::to_integer<std::size_t>(*current_value & static_cast<std::byte>(0b00011111));
+
+        return increment().transform([str_size] { return str_size; });
+    }
+
+    [[nodiscard]] UnpackResult<std::size_t> unpack_binary_header() {
+        std::size_t bin_size = 0;
+
+        auto result_u32 = read_conditional<FormatConstants::bin32, std::uint32_t>(bin_size);
+        if (!result_u32) {
+            return std::unexpected(result_u32.error());
+        }
+        if (*result_u32) {
+            return bin_size;
+        }
+
+        auto result_u16 = read_conditional<FormatConstants::bin16, std::uint16_t>(bin_size);
+        if (!result_u16) {
+            return std::unexpected(result_u16.error());
+        }
+        if (*result_u16) {
+            return bin_size;
+        }
+
+        auto result_u8 = read_conditional<FormatConstants::bin8, std::uint8_t>(bin_size);
+        if (!result_u8) {
+            return std::unexpected(result_u8.error());
+        }
+        if (*result_u8) {
+            return bin_size;
+        }
+
+        return std::unexpected(UnpackError::unexpected_value);
+    }
+
+    [[nodiscard]] UnpackResult<std::size_t> unpack_extension_header() {
+        UnpackResult<std::size_t> size = 0;
+
+        auto constant = current_constant();
+        if (!constant) {
+            return std::unexpected(constant.error());
+        }
+
+        switch (*constant) {
+            case FormatConstants::fixext1:
+                size = increment().transform([] { return std::size_t{1}; });
+                break;
+            case FormatConstants::fixext2:
+                size = increment().transform([] { return std::size_t{2}; });
+                break;
+            case FormatConstants::fixext4:
+                size = increment().transform([] { return std::size_t{4}; });
+                break;
+            case FormatConstants::fixext8:
+                size = increment().transform([] { return std::size_t{8}; });
+                break;
+            case FormatConstants::fixext16:
+                size = increment().transform([] { return std::size_t{16}; });
+                break;
+            case FormatConstants::ext8:
+                size = increment().and_then(
+                                      [this] { return read_integral<std::uint8_t>(); }
+                ).transform([](std::uint8_t value) { return static_cast<std::size_t>(value); });
+                break;
+            case FormatConstants::ext16:
+                size = increment().and_then(
+                                      [this] { return read_integral<std::uint16_t>(); }
+                ).transform([](std::uint16_t value) { return static_cast<std::size_t>(value); });
+                break;
+            case FormatConstants::ext32:
+                size = increment().and_then(
+                                      [this] { return read_integral<std::uint32_t>(); }
+                ).transform([](std::uint32_t value) { return static_cast<std::size_t>(value); });
+                break;
+            default:
+                return std::unexpected(UnpackError::unexpected_format);
+        }
+
+        return size;
     }
 
     template<MapLike T>
-        requires CollectionLike<T> and (!EnumLike<T>)
-    void unpack_type(T& value) {
+        requires CollectionLike<T> && (!EnumLike<T>)
+    UnpackResult<void> unpack_type(T& value) {
         using KeyType = typename T::key_type;
         using ValueType = typename T::mapped_type;
-        auto const map_size = unpack_map_header();
-        for (auto i = 0; i < map_size; ++i) {
-            KeyType key{};
-            ValueType val{};
-            unpack_type(key);
-            unpack_type(val);
-            value.insert_or_assign(key, val);
-        }
+
+        return unpack_map_header().and_then([&](std::size_t map_size) {
+            for (auto i = 0; i < map_size; ++i) {
+                KeyType key{};
+                ValueType val;
+
+                auto result = unpack(key, val);
+
+                if (!result) {
+                    return result;
+                }
+
+                value.insert_or_assign(key, val);
+            }
+            return UnpackResult<void>{};
+        });
     }
 
     template<CollectionLike T>
-        requires(!MapLike<T>) and EmplaceAvailable<T> and (!EnumLike<T>)
-    void unpack_type(T& value) {
+        requires(!MapLike<T>) && EmplaceAvailable<T> && (!EnumLike<T>)
+    UnpackResult<void> unpack_type(T& value) {
         using ValueType = typename T::value_type;
-        auto const array_size = unpack_array_header();
-        for (auto i = 0; i < array_size; ++i) {
-            ValueType val{};
-            unpack_type(val);
-            value.emplace_back(val);
-        }
+
+        return unpack_array_header().and_then([&](std::size_t array_size) {
+            for (auto i = 0; i < array_size; ++i) {
+                ValueType val{};
+
+                auto result = unpack_type(val);
+
+                if (!result) {
+                    return result;
+                }
+
+                value.emplace_back(val);
+            }
+            return UnpackResult<void>{};
+        });
     }
 
     template<CollectionLike T>
-        requires(!MapLike<T>) and (!EmplaceAvailable<T>) and (!EnumLike<T>)
-    void unpack_type(T& value) {
+        requires(!MapLike<T>) && (!EmplaceAvailable<T>) && (!EnumLike<T>)
+    UnpackResult<void> unpack_type(T& value) {
         using ValueType = typename T::value_type;
+
         std::vector<ValueType> vec;
-        unpack_type(vec);
+
+        auto result = unpack_type(vec);
+
+        if (!result) {
+            return result;
+        }
+
         std::copy(vec.begin(), vec.end(), value.begin());
+
+        return {};
     }
 
     template<EnumLike T>
-    void unpack_type(T& value) {
-        unpack_type(reinterpret_cast<std::underlying_type_t<T>&>(value));
+    UnpackResult<void> unpack_type(T& value) {
+        return unpack_type(reinterpret_cast<std::underlying_type_t<T>&>(value));
     }
 
     template<typename T>
         requires VariantLike<T>
-    void unpack_type(T& value) {
-        std::size_t size = 0;
-        switch (current_constant()) {
-            case FormatConstants::fixext1:
-                increment();
-                size = 1;
-                break;
-            case FormatConstants::fixext2:
-                increment();
-                size = 2;
-                break;
-            case FormatConstants::fixext4:
-                increment();
-                size = 4;
-                break;
-            case FormatConstants::fixext8:
-                increment();
-                size = 8;
-                break;
-            case FormatConstants::fixext16:
-                increment();
-                size = 16;
-                break;
-            case FormatConstants::ext8:
-                increment();
-                size = read_integral<std::uint8_t>();
-                break;
-            case FormatConstants::ext16:
-                increment();
-                size = read_integral<std::uint16_t>();
-                break;
-            case FormatConstants::ext32:
-                increment();
-                size = read_integral<std::uint32_t>();
-                break;
-            default:
-                throw std::logic_error("Unexpected format for std::variant");
-        }
-        auto const index = static_cast<std::int8_t>(read_integral<std::uint8_t>());
+    UnpackResult<void> unpack_type(T& value) {
+        return unpack_extension_header().and_then([&](std::size_t size) {
+            return read_integral<std::uint8_t>().and_then([&](std::uint8_t raw_index) {
+                auto const index = static_cast<std::int8_t>(raw_index);
+                if (index < 0 || index >= static_cast<std::int8_t>(std::variant_size_v<T>)) {
+                    return UnpackResult<void>{std::unexpected(UnpackError::invalid_variant_index)};
+                }
+                if (position_ + size > data_.size()) {
+                    return UnpackResult<void>{std::unexpected(UnpackError::insufficient_data)};
+                }
+                auto const data_start = data_.subspan(position_, size);
 
-        if (index < 0 or index > static_cast<std::int8_t>(std::variant_size_v<T> - 1)) {
-            throw std::out_of_range("Invalid variant index");
-        }
-
-        auto const data_start = data_.subspan(position_, size);
-        increment(size);
-
-        value = create_variant_by_index<T>(index);
-
-        std::visit(
-            [this, &data_start](auto& arg) {
-                Unpacker unpacker(data_start);
-                unpacker.unpack(arg);
-            },
-            value
-        );
+                return increment(size).and_then(
+                                          [&] { return create_variant_by_index<T>(index); }
+                ).and_then([&](T variant) {
+                    value = std::move(variant);
+                    return std::visit(
+                        [data_start](auto& arg) -> UnpackResult<void> {
+                            Unpacker unpacker(data_start);
+                            return unpacker.unpack_type(arg);
+                        },
+                        value
+                    );
+                });
+            });
+        });
     }
 
     template<typename T>
-        requires(!CollectionLike<T>) and (!MapLike<T>) and (!EnumLike<T>) and (!VariantLike<T>)
-    void unpack_type(T& value) {
-        value.unpack(*this);
+        requires(!CollectionLike<T>) && (!MapLike<T>) && (!EnumLike<T>) && (!VariantLike<T>)
+    UnpackResult<void> unpack_type(T& value) {
+        return value.unpack(*this);
     }
 
     template<typename Clock, typename Duration>
-    void unpack_type(std::chrono::time_point<Clock, Duration>& value) {
+    UnpackResult<void> unpack_type(std::chrono::time_point<Clock, Duration>& value) {
         using duration_t = typename std::chrono::time_point<Clock, Duration>::duration;
         using time_point_t = std::chrono::time_point<Clock, Duration>;
         time_point_t tp{};
-        switch (current_constant()) {
+
+        auto constant = current_constant();
+        if (!constant) {
+            return std::unexpected(constant.error());
+        }
+
+        switch (*constant) {
             case FormatConstants::fixext4: {
-                increment();
-                if (static_cast<std::int8_t>(current()) == -1) {
-                    increment();
-                    auto const seconds = read_integral<std::uint32_t>();
-                    tp += std::chrono::seconds(seconds);
-                    value = tp;
-                    return;
-                }
-                break;
+                return increment()
+                    .and_then([this] { return current(); })
+                    .and_then([this](std::byte type) {
+                        if (static_cast<std::int8_t>(type) != -1) {
+                            return UnpackResult<void>{
+                                std::unexpected(UnpackError::unexpected_format)
+                            };
+                        }
+                        return increment();
+                    })
+                    .and_then([this] { return read_integral<std::uint32_t>(); })
+                    .transform([&](std::uint32_t seconds) {
+                        tp += std::chrono::seconds(seconds);
+                        value = tp;
+                    });
             }
             case FormatConstants::fixext8: {
-                increment();
-                if (static_cast<std::int8_t>(current()) == -1) {
-                    increment();
-                    constexpr auto seconds_mask = 0x00000003FFFFFFFFLL;
-                    auto const data64 = read_integral<std::uint64_t>();
-                    auto const nano_seconds = static_cast<std::uint32_t>(data64 >> 34);
-                    auto const seconds = data64 & seconds_mask;
-                    tp += std::chrono::duration_cast<duration_t>(
-                        std::chrono::nanoseconds(nano_seconds)
-                    );
-                    tp += std::chrono::seconds(seconds);
-                    value = tp;
-                    return;
-                }
-                break;
+                return increment()
+                    .and_then([this] { return current(); })
+                    .and_then([this](std::byte type) {
+                        if (static_cast<std::int8_t>(type) != -1) {
+                            return UnpackResult<void>{
+                                std::unexpected(UnpackError::unexpected_format)
+                            };
+                        }
+                        return increment();
+                    })
+                    .and_then([this] { return read_integral<std::uint64_t>(); })
+                    .transform([&](std::uint64_t data64) {
+                        constexpr auto seconds_mask = 0x00000003FFFFFFFFLL;
+                        auto const nano_seconds = static_cast<std::uint32_t>(data64 >> 34);
+                        auto const seconds = data64 & seconds_mask;
+                        tp += std::chrono::duration_cast<duration_t>(
+                            std::chrono::nanoseconds(nano_seconds)
+                        );
+                        tp += std::chrono::seconds(static_cast<std::int64_t>(seconds));
+                        value = tp;
+                    });
             }
             case FormatConstants::ext8: {
-                increment();
-                [[maybe_unused]] auto const size = read_integral<std::uint8_t>();
-                if (static_cast<std::int8_t>(current()) == -1) {
-                    increment();
-                    auto const nano_seconds = read_integral<std::uint32_t>();
-                    auto const seconds = static_cast<std::int64_t>(read_integral<std::uint64_t>());
-                    tp += std::chrono::duration_cast<duration_t>(
-                        std::chrono::nanoseconds(nano_seconds)
-                    );
-                    tp += std::chrono::seconds(seconds);
-                    value = tp;
-                    return;
-                }
-                break;
+                return increment()
+                    .and_then([this] { return read_integral<std::uint8_t>(); })
+                    .and_then([this](std::uint8_t size) -> UnpackResult<void> {
+                        if (size != 12) {
+                            return std::unexpected(UnpackError::unexpected_format);
+                        }
+                        return current().and_then([this](std::byte type) -> UnpackResult<void> {
+                            if (static_cast<std::int8_t>(type) != -1) {
+                                return std::unexpected(UnpackError::unexpected_format);
+                            }
+                            return increment();
+                        });
+                    })
+                    .and_then([this] { return read_integral<std::uint32_t>(); })
+                    .and_then([&](std::uint32_t nano_seconds) {
+                        return read_integral<std::uint64_t>().transform([&](std::uint64_t seconds) {
+                            tp += std::chrono::duration_cast<duration_t>(
+                                std::chrono::nanoseconds(nano_seconds)
+                            );
+                            tp += std::chrono::seconds(static_cast<std::int64_t>(seconds));
+                            value = tp;
+                        });
+                    });
             }
             default:
-                break;
+                return std::unexpected(UnpackError::unexpected_value);
         }
-        throw std::logic_error("Unexpected value");
     }
 
     template<typename... Elements>
-    void unpack_type(std::tuple<Elements...>& value) {
-        std::apply([this](auto&... elems) { (unpack_type(elems), ...); }, value);
+    UnpackResult<void> unpack_type(std::tuple<Elements...>& value) {
+        return std::apply([this](auto&... elems) { return unpack(elems...); }, value);
     }
 
-    void unpack_type(std::int8_t& value) {
-        switch (current_constant()) {
+    UnpackResult<void> unpack_type(std::int8_t& value) {
+        auto constant = current_constant();
+        if (!constant) {
+            return std::unexpected(constant.error());
+        }
+
+        switch (*constant) {
             case FormatConstants::int8:
-                increment();
+                return increment().and_then(
+                                      [&] { return read_integral<std::uint8_t>(); }
+                ).transform([&](std::uint8_t val) { value = static_cast<std::int8_t>(val); });
             default:
-                value = static_cast<std::int8_t>(current());
-                increment();
+                return current().and_then([&](std::byte b) {
+                    value = std::to_integer<std::int8_t>(b);
+                    return increment();
+                });
         }
     }
 
-    void unpack_type(std::int16_t& value) {
-        switch (current_constant()) {
+    UnpackResult<void> unpack_type(std::int16_t& value) {
+        auto constant = current_constant();
+        if (!constant) {
+            return std::unexpected(constant.error());
+        }
+
+        switch (*constant) {
             case FormatConstants::int16: {
-                increment();
-                auto const tmp = read_integral<std::uint16_t>();
-                value = static_cast<std::int16_t>(tmp);
-                break;
+                return increment().and_then(
+                                      [&] { return read_integral<std::uint16_t>(); }
+                ).transform([&](std::uint16_t val) { value = static_cast<std::int16_t>(val); });
             }
             case FormatConstants::int8: {
                 std::int8_t val;
-                unpack_type(val);
-                value = static_cast<std::int16_t>(val);
-                break;
+                return unpack_type(val).transform([&] { value = static_cast<std::int16_t>(val); });
             }
             default: {
-                value = static_cast<std::int8_t>(current());
-                increment();
-                break;
+                return current().and_then([&](std::byte b) {
+                    value = std::to_integer<std::int16_t>(b);
+                    return increment();
+                });
             }
         }
     }
 
-    void unpack_type(std::int32_t& value) {
-        switch (current_constant()) {
+    UnpackResult<void> unpack_type(std::int32_t& value) {
+        auto constant = current_constant();
+        if (!constant) {
+            return std::unexpected(constant.error());
+        }
+
+        switch (*constant) {
             case FormatConstants::int32: {
-                increment();
-                auto const tmp = read_integral<std::uint32_t>();
-                value = static_cast<std::int32_t>(tmp);
-                break;
+                return increment().and_then(
+                                      [&] { return read_integral<std::uint32_t>(); }
+                ).transform([&](std::uint32_t val) { value = static_cast<std::int32_t>(val); });
             }
             case FormatConstants::int16: {
                 std::int16_t val;
-                unpack_type(val);
-                value = val;
-                break;
+                return unpack_type(val).transform([&] { value = static_cast<std::int32_t>(val); });
             }
             case FormatConstants::int8: {
                 std::int8_t val;
-                unpack_type(val);
-                value = static_cast<std::int32_t>(val);
-                break;
+                return unpack_type(val).transform([&] { value = static_cast<std::int32_t>(val); });
             }
             default: {
-                value = static_cast<std::int32_t>(current());
-                increment();
-                break;
+                return current().and_then([&](std::byte b) {
+                    value = std::to_integer<std::int32_t>(b);
+                    return increment();
+                });
             }
         }
     }
 
-    void unpack_type(std::int64_t& value) {
-        switch (current_constant()) {
+    UnpackResult<void> unpack_type(std::int64_t& value) {
+        auto constant = current_constant();
+        if (!constant) {
+            return std::unexpected(constant.error());
+        }
+
+        switch (*constant) {
             case FormatConstants::int64: {
-                increment();
-                auto const tmp = read_integral<std::uint64_t>();
-                value = static_cast<std::int64_t>(tmp);
-                break;
+                return increment().and_then(
+                                      [&] { return read_integral<std::uint64_t>(); }
+                ).transform([&](std::uint64_t val) { value = static_cast<std::int64_t>(val); });
             }
             case FormatConstants::int32: {
                 std::int32_t val;
-                unpack_type(val);
-                value = val;
-                break;
+                return unpack_type(val).transform([&] { value = static_cast<std::int64_t>(val); });
             }
             case FormatConstants::int16: {
                 std::int16_t val;
-                unpack_type(val);
-                value = val;
-                break;
+                return unpack_type(val).transform([&] { value = static_cast<std::int64_t>(val); });
             }
             case FormatConstants::int8: {
                 std::int8_t val;
-                unpack_type(val);
-                value = static_cast<std::int64_t>(val);
-                break;
+                return unpack_type(val).transform([&] { value = static_cast<std::int64_t>(val); });
             }
             default: {
-                value = static_cast<std::int64_t>(current());
-                increment();
+                return current().and_then([&](std::byte b) {
+                    value = std::to_integer<std::int64_t>(b);
+                    return increment();
+                });
             }
         }
     }
 
-    void unpack_type(std::uint8_t& value) {
-        switch (current_constant()) {
+    UnpackResult<void> unpack_type(std::uint8_t& value) {
+        auto constant = current_constant();
+        if (!constant) {
+            return std::unexpected(constant.error());
+        }
+
+        switch (*constant) {
+            case FormatConstants::uint8:
+                return increment().and_then(
+                                      [this] { return read_integral<std::uint8_t>(); }
+                ).transform([&](std::uint8_t val) { value = val; });
+            default:
+                return current().and_then([&](std::byte b) {
+                    value = std::to_integer<std::uint8_t>(b);
+                    return increment();
+                });
+        }
+    }
+
+    UnpackResult<void> unpack_type(std::uint16_t& value) {
+        auto constant = current_constant();
+        if (!constant) {
+            return std::unexpected(constant.error());
+        }
+
+        switch (*constant) {
+            case FormatConstants::uint16:
+                return increment().and_then(
+                                      [this] { return read_integral<std::uint16_t>(); }
+                ).transform([&](std::uint16_t val) { value = val; });
             case FormatConstants::uint8: {
-                increment();
+                std::uint8_t val;
+                return unpack_type(val).transform([&] { value = static_cast<std::uint16_t>(val); });
             }
-            default: {
-                value = std::to_integer<std::uint8_t>(current());
-                increment();
-                break;
-            }
+            default:
+                return current().and_then([&](std::byte b) {
+                    value = std::to_integer<std::uint16_t>(b);
+                    return increment();
+                });
         }
     }
 
-    void unpack_type(std::uint16_t& value) {
-        switch (current_constant()) {
+    UnpackResult<void> unpack_type(std::uint32_t& value) {
+        auto constant = current_constant();
+        if (!constant) {
+            return std::unexpected(constant.error());
+        }
+
+        switch (*constant) {
+            case FormatConstants::uint32:
+                return increment().and_then(
+                                      [this] { return read_integral<std::uint32_t>(); }
+                ).transform([&](std::uint32_t val) { value = val; });
             case FormatConstants::uint16: {
-                increment();
-                value = read_integral<std::uint16_t>();
-                break;
+                std::uint16_t val;
+                return unpack_type(val).transform([&] { value = static_cast<std::uint32_t>(val); });
             }
             case FormatConstants::uint8: {
-                increment();
+                std::uint8_t val;
+                return unpack_type(val).transform([&] { value = static_cast<std::uint32_t>(val); });
             }
-            default: {
-                value = std::to_integer<std::uint16_t>(current());
-                increment();
-                break;
-            }
+            default:
+                return current().and_then([&](std::byte b) {
+                    value = std::to_integer<std::uint32_t>(b);
+                    return increment();
+                });
         }
     }
 
-    void unpack_type(std::uint32_t& value) {
-        switch (current_constant()) {
+    UnpackResult<void> unpack_type(std::uint64_t& value) {
+        auto constant = current_constant();
+        if (!constant) {
+            return std::unexpected(constant.error());
+        }
+
+        switch (*constant) {
+            case FormatConstants::uint64:
+                return increment().and_then(
+                                      [this] { return read_integral<std::uint64_t>(); }
+                ).transform([&](std::uint64_t val) { value = val; });
             case FormatConstants::uint32: {
-                increment();
-                value = read_integral<std::uint32_t>();
-                break;
+                std::uint32_t val;
+                return unpack_type(val).transform([&] { value = static_cast<std::uint64_t>(val); });
             }
             case FormatConstants::uint16: {
-                increment();
-                value = read_integral<std::uint16_t>();
-                break;
+                std::uint16_t val;
+                return unpack_type(val).transform([&] { value = static_cast<std::uint64_t>(val); });
             }
             case FormatConstants::uint8: {
-                increment();
+                std::uint8_t val;
+                return unpack_type(val).transform([&] { value = static_cast<std::uint64_t>(val); });
             }
-            default: {
-                value = std::to_integer<std::uint32_t>(current());
-                increment();
-                break;
-            }
+            default:
+                return current().and_then([&](std::byte b) {
+                    value = std::to_integer<std::uint64_t>(b);
+                    return increment();
+                });
         }
     }
 
-    void unpack_type(std::uint64_t& value) {
-        switch (current_constant()) {
-            case FormatConstants::uint64: {
-                increment();
-                value = read_integral<std::uint64_t>();
-                break;
-            }
-            case FormatConstants::uint32: {
-                increment();
-                value = read_integral<std::uint32_t>();
-                break;
-            }
-            case FormatConstants::uint16: {
-                increment();
-                value = read_integral<std::uint16_t>();
-                break;
-            }
-            case FormatConstants::uint8: {
-                increment();
-            }
-            default: {
-                value = std::to_integer<std::uint64_t>(current());
-                increment();
-            }
+    UnpackResult<void> unpack_type(std::nullptr_t&) {
+        auto constant = current_constant();
+        if (!constant) {
+            return std::unexpected(constant.error());
         }
-    }
-
-    void unpack_type(std::nullptr_t&) {
-        switch (current_constant()) {
+        switch (*constant) {
             case FormatConstants::nil:
-                increment();
-                break;
+                return increment();
             default:
-                throw std::logic_error("Unexpected value");
+                return std::unexpected(UnpackError::unexpected_value);
         }
     }
 
-    void unpack_type(bool& value) {
-        switch (current_constant()) {
+    UnpackResult<void> unpack_type(bool& value) {
+        auto constant = current_constant();
+        if (!constant) {
+            return std::unexpected(constant.error());
+        }
+        switch (*constant) {
             case FormatConstants::false_bool:
+                value = false;
+                return increment();
             case FormatConstants::true_bool:
-                value = not check_constant(FormatConstants::false_bool);
-                increment();
-                break;
+                value = true;
+                return increment();
             default:
-                throw std::logic_error("Unexpected value");
+                return std::unexpected(UnpackError::unexpected_value);
         }
     }
 
-    void unpack_type(float& value) {
-        switch (current_constant()) {
+    UnpackResult<void> unpack_type(float& value) {
+        auto constant = current_constant();
+        if (!constant) {
+            return std::unexpected(constant.error());
+        }
+        switch (*constant) {
             case FormatConstants::float32: {
-                increment();
-                auto const data = read_integral<std::uint32_t>();
-                value = std::bit_cast<float>(data);
-                break;
+                return increment().and_then(
+                                      [this] { return read_integral<std::uint32_t>(); }
+                ).transform([&](std::uint32_t data) { value = std::bit_cast<float>(data); });
             }
             default: {
-                throw std::logic_error("Unexpected value");
+                return std::unexpected(UnpackError::unexpected_value);
             }
         }
     }
 
-    void unpack_type(double& value) {
-        switch (current_constant()) {
+    UnpackResult<void> unpack_type(double& value) {
+        auto constant = current_constant();
+        if (!constant) {
+            return std::unexpected(constant.error());
+        }
+        switch (*constant) {
             case FormatConstants::float64: {
-                increment();
-                auto const data = read_integral<std::uint64_t>();
-                value = std::bit_cast<double>(data);
-                break;
+                return increment().and_then(
+                                      [this] { return read_integral<std::uint64_t>(); }
+                ).transform([&](std::uint64_t data) { value = std::bit_cast<double>(data); });
             }
             default: {
-                throw std::logic_error("Unexpected value");
+                return std::unexpected(UnpackError::unexpected_value);
             }
         }
     }
 
-    void unpack_type(std::string& value) {
-        std::size_t str_size = 0;
-        if (read_conditional<FormatConstants::str32, std::uint32_t>(str_size) or
-            read_conditional<FormatConstants::str16, std::uint16_t>(str_size) or
-            read_conditional<FormatConstants::str8, std::uint8_t>(str_size)) {
-        } else {
-            str_size = std::to_integer<std::size_t>(current() & static_cast<std::byte>(0b00011111));
-            increment();
-        }
-        if (position_ + str_size > data_.size()) {
-            throw std::out_of_range("String position is out of range");
-        }
-        value = std::string(reinterpret_cast<const char*>(data_.data() + position_), str_size);
-        increment(str_size);
+    UnpackResult<void> unpack_type(std::string& value) {
+        return unpack_string_header().and_then([&](std::size_t str_size) {
+            if (position_ + str_size > data_.size()) {
+                return UnpackResult<void>{std::unexpected(UnpackError::insufficient_data)};
+            }
+            value = std::string(reinterpret_cast<const char*>(data_.data() + position_), str_size);
+            return increment(str_size);
+        });
     }
 
-    void unpack_type(std::vector<B>& value) {
-        std::size_t bin_size = 0;
-        if (read_conditional<FormatConstants::bin32, std::uint32_t>(bin_size) or
-            read_conditional<FormatConstants::bin16, std::uint16_t>(bin_size) or
-            read_conditional<FormatConstants::bin8, std::uint8_t>(bin_size)) {
-        } else {
-            throw std::logic_error("Unexpected value");
-        }
-        if (position_ + bin_size > data_.size()) {
-            throw std::out_of_range("Vector position is out of range");
-        }
-        auto const* src = data_.data() + position_;
-        value.assign(src, src + bin_size);
-        increment(bin_size);
+    UnpackResult<void> unpack_type(std::vector<B>& value) {
+        return unpack_binary_header().and_then([&](std::size_t bin_size) {
+            if (position_ + bin_size > data_.size()) {
+                return UnpackResult<void>{std::unexpected(UnpackError::insufficient_data)};
+            }
+            auto const* src = data_.data() + position_;
+            value.assign(src, src + bin_size);
+            return increment(bin_size);
+        });
     }
 
     // Zero-copy alternative to the vector overload: returns a view into the
     // internal buffer instead of copying. Valid only for the Unpacker's
     // lifetime.
     template<std::size_t E>
-    void unpack_type(std::span<B const, E>& value) {
-        std::size_t bin_size = 0;
-        if (read_conditional<FormatConstants::bin32, std::uint32_t>(bin_size) or
-            read_conditional<FormatConstants::bin16, std::uint16_t>(bin_size) or
-            read_conditional<FormatConstants::bin8, std::uint8_t>(bin_size)) {
-        } else {
-            throw std::logic_error("Unexpected value");
-        }
-        if (position_ + bin_size > data_.size()) {
-            throw std::out_of_range("Span position is out of range");
-        }
-        value = data_.subspan(position_, bin_size);
-        increment(bin_size);
+    UnpackResult<void> unpack_type(std::span<B const, E>& value) {
+        return unpack_binary_header().and_then([&](std::size_t bin_size) {
+            if (position_ + bin_size > data_.size()) {
+                return UnpackResult<void>{std::unexpected(UnpackError::insufficient_data)};
+            }
+            value = data_.subspan(position_, bin_size);
+            return increment(bin_size);
+        });
     }
 };
 
@@ -578,20 +802,21 @@ template<Container C>
 Unpacker(C const&) -> Unpacker<typename C::value_type>;
 
 template<typename T, typename U>
-concept UnpackableObject = requires(T t, U u) { t.unpack(u); };
+concept UnpackableObject = requires(T t, U u) {
+    { t.unpack(u) } -> std::same_as<UnpackResult<void>>;
+};
 
 template<typename T, ByteType B>
     requires UnpackableObject<T, Unpacker<B>>
-[[nodiscard]] T unpack(std::span<B const> const data) {
+[[nodiscard]] UnpackResult<T> unpack(std::span<B const> const data) {
     Unpacker unpacker(data);
     T obj{};
-    obj.unpack(unpacker);
-    return obj;
+    return obj.unpack(unpacker).transform([&] { return obj; });
 }
 
 template<typename T, SpanConvertible C>
     requires UnpackableObject<T, Unpacker<std::remove_const_t<std::ranges::range_value_t<C>>>>
-[[nodiscard]] T unpack(C const& data) {
+[[nodiscard]] UnpackResult<T> unpack(C const& data) {
     using B = std::remove_const_t<std::ranges::range_value_t<C>>;
     return unpack<T>(std::span<B const>{data});
 }

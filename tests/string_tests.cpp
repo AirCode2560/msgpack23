@@ -7,30 +7,29 @@
 #include <msgpack23/msgpack23.hpp>
 
 namespace {
-    class msgpack23_string : public testing::TestWithParam<std::size_t> {
-    };
+class msgpack23_string : public testing::TestWithParam<std::size_t> {};
 
-    TEST_P(msgpack23_string, arrayTest) {
-        std::string expected{};
-        for (std::size_t i = 0; i < GetParam(); ++i) {
-            expected.append("*");
-        }
-        std::vector<std::byte> data{};
-        auto const inserter = std::back_insert_iterator(data);
-        msgpack23::Packer packer{inserter};
-        packer.pack(expected);
-        msgpack23::Unpacker unpacker{data};
-        std::string actual{};
-        unpacker.unpack(actual);
-        EXPECT_EQ(actual, expected);
+TEST_P(msgpack23_string, arrayTest) {
+    std::string expected{};
+    for (std::size_t i = 0; i < GetParam(); ++i) {
+        expected.append("*");
     }
-
-    constexpr std::size_t string_sizes[] = {
-        1,
-        std::numeric_limits<std::int8_t>::max(),
-        42,
-        std::numeric_limits<std::uint16_t>::max() - 1,
-        std::numeric_limits<std::uint16_t>::max() + 1,
-    };
-    INSTANTIATE_TEST_SUITE_P(SomeValuesTest, msgpack23_string, testing::ValuesIn(string_sizes));
+    std::vector<std::byte> data{};
+    auto const inserter = std::back_insert_iterator(data);
+    msgpack23::Packer packer{inserter};
+    ASSERT_TRUE(packer.pack(expected));
+    msgpack23::Unpacker unpacker{data};
+    std::string actual{};
+    ASSERT_TRUE(unpacker.unpack(actual));
+    EXPECT_EQ(actual, expected);
 }
+
+constexpr std::size_t string_sizes[] = {
+    1,
+    std::numeric_limits<std::int8_t>::max(),
+    42,
+    std::numeric_limits<std::uint16_t>::max() - 1,
+    std::numeric_limits<std::uint16_t>::max() + 1,
+};
+INSTANTIATE_TEST_SUITE_P(SomeValuesTest, msgpack23_string, testing::ValuesIn(string_sizes));
+}  // namespace
