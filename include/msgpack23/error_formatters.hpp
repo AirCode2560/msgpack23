@@ -48,6 +48,9 @@ struct std::formatter<msgpack23::UnpackError> : std::formatter<std::string_view>
             case msgpack23::UnpackError::position_out_of_range:
                 message = "position out of range";
                 break;
+            case msgpack23::UnpackError::integer_out_of_range:
+                message = "integer out of range";
+                break;
         }
 
         return std::formatter<std::string_view>::format(message, ctx);
