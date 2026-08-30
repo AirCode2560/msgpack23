@@ -23,8 +23,8 @@ class Unpacker final {
 
     explicit Unpacker(std::span<B const> const data) : data_(data) {}
 
-    template<typename T, typename... Types>
-    UnpackResult<void> unpack(T& first, Types&... rest) {
+    template<typename T, typename... Ts>
+    UnpackResult<void> unpack(T& first, Ts&... rest) {
         return unpack_type(first).and_then([&] {
             if constexpr (sizeof...(rest) > 0) {
                 return unpack(rest...);
@@ -34,10 +34,10 @@ class Unpacker final {
         });
     }
 
-    template<typename... Types>
-    UnpackResult<void> unpack_as_array(Types&... args) {
+    template<typename... Ts>
+    UnpackResult<void> unpack_as_array(Ts&... args) {
         return unpack_array_header().and_then([&](std::size_t array_size) {
-            if (array_size != sizeof...(Types)) {
+            if (array_size != sizeof...(Ts)) {
                 return std::unexpected(UnpackError::invalid_array_size);
             }
             return unpack(args...);
@@ -404,9 +404,8 @@ class Unpacker final {
 
     template<typename Clock, typename Duration>
     UnpackResult<void> unpack_type(std::chrono::time_point<Clock, Duration>& value) {
-        using duration_t = typename std::chrono::time_point<Clock, Duration>::duration;
-        using time_point_t = std::chrono::time_point<Clock, Duration>;
-        time_point_t tp{};
+        using TimePoint = std::chrono::time_point<Clock, Duration>;
+        TimePoint tp{};
 
         auto constant = current_constant();
         if (!constant) {
@@ -447,7 +446,7 @@ class Unpacker final {
                         constexpr auto seconds_mask = 0x00000003FFFFFFFFLL;
                         auto const nano_seconds = static_cast<std::uint32_t>(data64 >> 34);
                         auto const seconds = data64 & seconds_mask;
-                        tp += std::chrono::duration_cast<duration_t>(
+                        tp += std::chrono::duration_cast<Duration>(
                             std::chrono::nanoseconds(nano_seconds)
                         );
                         tp += std::chrono::seconds(static_cast<std::int64_t>(seconds));
@@ -471,7 +470,7 @@ class Unpacker final {
                     .and_then([this] { return read_integral<std::uint32_t>(); })
                     .and_then([&](std::uint32_t nano_seconds) {
                         return read_integral<std::uint64_t>().transform([&](std::uint64_t seconds) {
-                            tp += std::chrono::duration_cast<duration_t>(
+                            tp += std::chrono::duration_cast<Duration>(
                                 std::chrono::nanoseconds(nano_seconds)
                             );
                             tp += std::chrono::seconds(static_cast<std::int64_t>(seconds));

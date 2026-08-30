@@ -13,27 +13,27 @@
 namespace msgpack23 {
 
 template<typename T>
-class counting_inserter final {
+class CountingInserter final {
    public:
     using difference_type = std::ptrdiff_t;
 
-    constexpr explicit counting_inserter(std::size_t& size) : size_(std::addressof(size)) {}
+    constexpr explicit CountingInserter(std::size_t& size) : size_(std::addressof(size)) {}
 
-    constexpr counting_inserter& operator=(const T& value) {
+    constexpr CountingInserter& operator=(T const& value) {
         ++*size_;
         return *this;
     }
 
-    constexpr counting_inserter& operator=(T&& value) {
+    constexpr CountingInserter& operator=(T&& value) {
         ++*size_;
         return *this;
     }
 
-    [[nodiscard]] constexpr counting_inserter& operator*() { return *this; }
+    [[nodiscard]] constexpr CountingInserter& operator*() { return *this; }
 
-    constexpr counting_inserter& operator++() { return *this; }
+    constexpr CountingInserter& operator++() { return *this; }
 
-    constexpr counting_inserter operator++(int) { return *this; }
+    constexpr CountingInserter operator++(int) { return *this; }
 
    private:
     std::size_t* size_{};
@@ -42,8 +42,8 @@ class counting_inserter final {
 template<ByteType B, std::output_iterator<B> Iter>
 class Packer final {
    public:
-    template<typename T, typename... Types>
-    PackResult<void> pack(T first, Types... rest) {
+    template<typename T, typename... Ts>
+    PackResult<void> pack(T first, Ts... rest) {
         return pack_type(first).and_then([&] {
             if constexpr (sizeof...(rest) > 0) {
                 return pack(rest...);
@@ -53,9 +53,9 @@ class Packer final {
         });
     }
 
-    template<typename... Types>
-    PackResult<void> pack_as_array(Types const&... args) {
-        return pack_array_header(sizeof...(Types)).and_then([&] { return pack(args...); });
+    template<typename... Ts>
+    PackResult<void> pack_as_array(Ts const&... args) {
+        return pack_array_header(sizeof...(Ts)).and_then([&] { return pack(args...); });
     }
 
     [[nodiscard]] explicit Packer(Iter store) : store_{store} {}
@@ -70,7 +70,8 @@ class Packer final {
     template<std::integral T>
     void emplace_integral(T const& value) {
         auto const serialize_value = to_big_endian(value);
-        auto const bytes = std::bit_cast<std::array<B, sizeof(serialize_value)>>(serialize_value);
+        auto const bytes =
+            std::bit_cast<std::array<B, sizeof(serialize_value)>>(serialize_value);
         std::copy(bytes.begin(), bytes.end(), store_);
     }
 
@@ -203,15 +204,15 @@ class Packer final {
 
         auto result = std::visit(
             [this, &size](auto const& arg) {
-                const auto inserter = counting_inserter<B>{size};
-                Packer<B, counting_inserter<B>> packer{inserter};
+                auto const inserter = CountingInserter<B>{size};
+                Packer<B, CountingInserter<B>> packer{inserter};
                 return packer.pack(arg);
             },
             value
         );
 
         return result.and_then([&] {
-            const auto index = value.index();
+            auto const index = value.index();
             if (index > 127) {
                 return PackResult<void>{std::unexpected(PackError::invalid_variant_index)};
             }
@@ -228,22 +229,21 @@ class Packer final {
         return value.pack(*this);
     }
 
-    template<typename T>
-    PackResult<void> pack_type(std::chrono::time_point<T> const& value) {
-        using duration_t = typename std::chrono::time_point<T>::duration;
+    template<typename Clock, typename Duration>
+    PackResult<void> pack_type(std::chrono::time_point<Clock, Duration> const& value) {
         auto const count = static_cast<std::int64_t>(value.time_since_epoch().count());
         constexpr auto nano_seconds_per_second = 1'000'000'000;
         constexpr auto nano_seconds_mask = 0xFFFFFFFC00000000LL;
 
         auto const nano_num =
-            duration_t::period::ratio::num * (nano_seconds_per_second / duration_t::period::den);
+            Duration::period::ratio::num * (nano_seconds_per_second / Duration::period::den);
         std::int64_t nano_seconds = count % (nano_seconds_per_second / nano_num) * nano_num;
         std::int64_t seconds{};
         if (nano_seconds < 0) {
             nano_seconds = nano_seconds_per_second + nano_seconds;
             --seconds;
         }
-        seconds += count * duration_t::period::num / duration_t::period::den;
+        seconds += count * Duration::period::num / Duration::period::den;
         if (seconds >> 34 == 0) {
             auto const data64 = static_cast<std::uint64_t>(nano_seconds) << 34 |
                 static_cast<std::uint64_t>(seconds);
