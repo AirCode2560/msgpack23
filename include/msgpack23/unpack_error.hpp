@@ -10,7 +10,8 @@ enum class UnpackError {
     invalid_variant_index,
     unexpected_format,
     unexpected_value,
-    position_out_of_range
+    position_out_of_range,
+    integer_out_of_range,
 };
 
 template<typename T>

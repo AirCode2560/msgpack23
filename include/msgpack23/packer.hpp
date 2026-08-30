@@ -70,8 +70,7 @@ class Packer final {
     template<std::integral T>
     void emplace_integral(T const& value) {
         auto const serialize_value = to_big_endian(value);
-        auto const bytes =
-            std::bit_cast<std::array<B, sizeof(serialize_value)>>(serialize_value);
+        auto const bytes = std::bit_cast<std::array<B, sizeof(serialize_value)>>(serialize_value);
         std::copy(bytes.begin(), bytes.end(), store_);
     }
 
@@ -224,7 +223,8 @@ class Packer final {
     }
 
     template<typename T>
-        requires(!CollectionLike<T>) && (!MapLike<T>) && (!EnumLike<T>) && (!VariantLike<T>)
+        requires(!std::integral<T>) && (!CollectionLike<T>) && (!MapLike<T>) && (!EnumLike<T>) &&
+        (!VariantLike<T>)
     PackResult<void> pack_type(T const& value) {
         return value.pack(*this);
     }
@@ -403,6 +403,20 @@ class Packer final {
                 std::copy(src, src + value.size(), store_);
             }
         });
+    }
+
+    template<std::integral T>
+        requires(!std::same_as<T, bool>) && (!std::same_as<T, std::int8_t>) &&
+        (!std::same_as<T, std::int16_t>) && (!std::same_as<T, std::int32_t>) &&
+        (!std::same_as<T, std::int64_t>) && (!std::same_as<T, std::uint8_t>) &&
+        (!std::same_as<T, std::uint16_t>) && (!std::same_as<T, std::uint32_t>) &&
+        (!std::same_as<T, std::uint64_t>)
+    PackResult<void> pack_type(T const& value) {
+        if constexpr (std::signed_integral<T>) {
+            return pack_type(static_cast<std::int64_t>(value));
+        } else {
+            return pack_type(static_cast<std::uint64_t>(value));
+        }
     }
 };
 

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstring>
 #include <expected>
+#include <limits>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -397,7 +398,8 @@ class Unpacker final {
     }
 
     template<typename T>
-        requires(!CollectionLike<T>) && (!MapLike<T>) && (!EnumLike<T>) && (!VariantLike<T>)
+        requires(!std::integral<T>) && (!CollectionLike<T>) && (!MapLike<T>) && (!EnumLike<T>) &&
+        (!VariantLike<T>)
     UnpackResult<void> unpack_type(T& value) {
         return value.unpack(*this);
     }
@@ -791,6 +793,34 @@ class Unpacker final {
             value = data_.subspan(position_, bin_size);
             return increment(bin_size);
         });
+    }
+
+    template<std::integral T>
+        requires(!std::same_as<T, bool>) && (!std::same_as<T, std::int8_t>) &&
+        (!std::same_as<T, std::int16_t>) && (!std::same_as<T, std::int32_t>) &&
+        (!std::same_as<T, std::int64_t>) && (!std::same_as<T, std::uint8_t>) &&
+        (!std::same_as<T, std::uint16_t>) && (!std::same_as<T, std::uint32_t>) &&
+        (!std::same_as<T, std::uint64_t>)
+    UnpackResult<void> unpack_type(T& value) {
+        if constexpr (std::signed_integral<T>) {
+            std::int64_t tmp{};
+            return unpack_type(tmp).and_then([&] {
+                if (tmp < std::numeric_limits<T>::min() || tmp > std::numeric_limits<T>::max()) {
+                    return UnpackResult<void>{std::unexpected(UnpackError::integer_out_of_range)};
+                }
+                value = static_cast<T>(tmp);
+                return UnpackResult<void>{};
+            });
+        } else {
+            std::uint64_t tmp{};
+            return unpack_type(tmp).and_then([&] {
+                if (tmp > std::numeric_limits<T>::max()) {
+                    return UnpackResult<void>{std::unexpected(UnpackError::integer_out_of_range)};
+                }
+                value = static_cast<T>(tmp);
+                return UnpackResult<void>{};
+            });
+        }
     }
 };
 
