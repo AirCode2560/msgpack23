@@ -39,9 +39,13 @@ class Unpacker final {
     UnpackResult<void> unpack_as_array(Ts&... args) {
         return unpack_array_header().and_then([&](std::size_t array_size) {
             if (array_size != sizeof...(Ts)) {
-                return std::unexpected(UnpackError::invalid_array_size);
+                return UnpackResult<void>{std::unexpected(UnpackError::invalid_array_size)};
             }
-            return unpack(args...);
+            if constexpr (sizeof...(Ts) == 0) {
+                return UnpackResult<void>{};
+            } else {
+                return unpack(args...);
+            }
         });
     }
 

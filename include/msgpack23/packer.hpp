@@ -55,7 +55,13 @@ class Packer final {
 
     template<typename... Ts>
     PackResult<void> pack_as_array(Ts const&... args) {
-        return pack_array_header(sizeof...(Ts)).and_then([&] { return pack(args...); });
+        return pack_array_header(sizeof...(Ts)).and_then([&] {
+            if constexpr (sizeof...(Ts) > 0) {
+                return pack(args...);
+            } else {
+                return PackResult<void>{};
+            }
+        });
     }
 
     [[nodiscard]] explicit Packer(Iter store) : store_{store} {}
